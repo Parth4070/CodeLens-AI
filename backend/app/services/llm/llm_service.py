@@ -1,41 +1,52 @@
-import os
+# pyrefly: ignore [missing-import]
+from langchain_core.messages import BaseMessage
 
-from langchain_ollama import ChatOllama
-from langchain_groq import ChatGroq
+from app.config.settings import settings
+from app.utils.logger import logger
 
 
 class LLMService:
 
     def __init__(self):
-
-        provider = os.getenv(
-            "LLM_PROVIDER",
-            "ollama"
-        )
+        provider = settings.LLM_PROVIDER.lower()
+        model = settings.llm_model
 
         if provider == "groq":
+            if not settings.GROQ_API_KEY:
+                raise ValueError("LLM_PROVIDER=groq requires GROQ_API_KEY to be set.")
+
+            from langchain_groq import ChatGroq
 
             self.llm = ChatGroq(
-                model=os.getenv(
-                    "LLM_MODEL",
-                    "openai/gpt-oss-20b"
-                ),
+                model=model,
                 temperature=0,
-                api_key=os.getenv("GROQ_API_KEY"),
+                api_key=settings.GROQ_API_KEY,
+            )
+
+        elif provider == "ollama":
+            from langchain_ollama import ChatOllama
+
+            self.llm = ChatOllama(
+                model=model,
+                base_url=settings.OLLAMA_BASE_URL,
+                temperature=0,
+                # Without this Ollama uses its small default window and
+                # silently drops the start of long prompts.
+                num_ctx=settings.OLLAMA_NUM_CTX,
             )
 
         else:
-
-            self.llm = ChatOllama(
-                model=os.getenv(
-                    "LLM_MODEL",
-                    "llama3.2"
-                ),
-                temperature=0,
+            raise ValueError(
+                f"Unknown LLM_PROVIDER '{settings.LLM_PROVIDER}' (use 'ollama' or 'groq')."
             )
 
-    def generate(self, prompt: str) -> str:
+        logger.info(f"LLM provider: {provider}, model: {model}")
 
-        response = self.llm.invoke(prompt)
+    def generate(self, messages: str | list[BaseMessage]) -> str:
+        """
+        Accepts a plain prompt or a list of chat messages. Passing messages
+        keeps system/human roles intact instead of flattening them.
+        """
+        response = self.llm.invoke(messages)
 
         return response.content

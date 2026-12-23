@@ -1,5 +1,6 @@
-import os
 from typing import Optional
+
+from app.config.settings import settings
 from app.models.retrieval import RetrievedChunk
 from app.utils.logger import logger
 
@@ -8,9 +9,7 @@ class RerankerService:
     _shared_model = None
 
     def __init__(self, model_name: Optional[str] = None):
-        self.model_name = model_name or os.getenv(
-            "RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2"
-        )
+        self.model_name = model_name or settings.RERANKER_MODEL
 
     @classmethod
     def _get_model(cls, model_name: str):

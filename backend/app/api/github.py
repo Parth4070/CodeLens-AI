@@ -1,19 +1,23 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from app.utils.logger import logger
 
 from app.services.github.clone_service import CloneService
+from app.services.github.repo_url import parse_repo_url
 from app.services.github.repository_service import RepositoryService
 from app.services.indexing.indexing_service import IndexingService
+from app.utils.logger import logger
 
 router = APIRouter(
     prefix="/github",
     tags=["GitHub"]
 )
 
-_clone_service = None
-_repository_service = None
-_indexing_service = None
+_clone_service: CloneService | None = None
+_repository_service: RepositoryService | None = None
+_indexing_service: IndexingService | None = None
+
+# Cap how many skipped files are echoed back in the response.
+MAX_SKIPPED_IN_RESPONSE = 50
 
 
 def get_clone_service() -> CloneService:
@@ -41,73 +45,55 @@ class CloneRepositoryRequest(BaseModel):
     repo_url: str
 
 
+# Plain `def` (not `async def`): cloning, embedding and Qdrant calls are
+# blocking, and FastAPI runs sync endpoints in a threadpool instead of
+# freezing the event loop for every other request.
 @router.post("/clone")
-async def clone_repository(
-    request: CloneRepositoryRequest
-):
+def clone_repository(request: CloneRepositoryRequest):
     try:
-        clone_service = get_clone_service()
-        indexing_service = get_indexing_service()
+        repo = parse_repo_url(request.repo_url)
 
-        path = clone_service.clone_repository(
-            request.repo_url
-        )
-
-        documents = indexing_service.index_repository(path)
+        path = get_clone_service().clone_repository(repo)
+        result = get_indexing_service().index_repository(path, repo.repo_id)
 
         return {
-            "repository": path.name,
-            "repo_id": path.name,
+            "repository": repo.full_name,
+            "repo_id": repo.repo_id,
             "path": str(path),
-            "document_count": len(documents),
-            "status": "indexed"
+            "document_count": len(result.documents),
+            "files_indexed": result.files_indexed,
+            "skipped_count": len(result.skipped_files),
+            "skipped_files": result.skipped_files[:MAX_SKIPPED_IN_RESPONSE],
+            "status": "indexed",
         }
 
     except ValueError as e:
         logger.warning(f"Repository validation/clone issue: {e}")
-        raise HTTPException(
-            status_code=400,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.exception(f"Unexpected error in clone_repository: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/scan/{repository_name}")
-async def scan_repository(repository_name: str):
-    clone_service = get_clone_service()
-    repository_service = get_repository_service()
-
-    repository_path = (
-        clone_service.WORKSPACE / repository_name
-    )
-
+@router.get("/scan/{repo_id}")
+def scan_repository(repo_id: str):
     try:
-        files = repository_service.get_source_files(
-            repository_path
-        )
+        repository_path = get_clone_service().repo_path(repo_id)
+        files = get_repository_service().get_source_files(repository_path)
 
         return {
-            "repository": repository_name,
+            "repo_id": repo_id,
             "file_count": len(files),
             "files": [
-                str(file.relative_to(repository_path))
+                file.relative_to(repository_path).as_posix()
                 for file in files
-            ]
+            ],
         }
 
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail="Repository not found"
-        )
-
+        raise HTTPException(status_code=404, detail="Repository not found")
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        logger.exception(f"Unexpected error in scan_repository: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

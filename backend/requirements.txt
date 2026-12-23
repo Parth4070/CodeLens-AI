@@ -11,9 +11,7 @@ python-multipart
 # -----------------------------
 # LangChain
 # -----------------------------
-langchain
 langchain-core
-langchain-community
 langchain-ollama
 langchain-groq
 
