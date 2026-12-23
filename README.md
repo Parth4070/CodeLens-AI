@@ -155,6 +155,26 @@ CodeLens-AI/
 
 ---
 
+### Quick Start with Docker (recommended)
+
+Runs Qdrant, the FastAPI backend and the Streamlit UI with one command. The embedding and reranker models are baked into the backend image.
+
+```bash
+git clone https://github.com/Parth4070/CodeLens-AI.git
+cd CodeLens-AI
+cp backend/.env.example backend/.env    # then set LLM_PROVIDER / GROQ_API_KEY
+docker compose up --build
+```
+
+- UI: `http://localhost:8501` · API docs: `http://localhost:8000/docs` · Qdrant: `http://localhost:6333/dashboard`
+- **Groq**: set `LLM_PROVIDER=groq` and `GROQ_API_KEY` in `backend/.env`.
+- **Ollama on your machine**: works by default (the backend reaches it at `host.docker.internal:11434`).
+- **Ollama in Docker**: put `OLLAMA_BASE_URL=http://ollama:11434` in a root `.env`, run `docker compose --profile ollama up --build`, then `docker compose exec ollama ollama pull llama3.2`.
+
+The manual setup below is for local development without Docker.
+
+---
+
 ### Step 1: Clone the Repository
 
 ```bash
@@ -190,9 +210,7 @@ pip install -r requirements.txt
 Start a local Qdrant instance using Docker:
 
 ```bash
-docker run -d -p 6333:6333 -p 6334:6334 \
-    -v qdrant_storage:/qdrant/storage:z \
-    --name qdrant qdrant/qdrant
+docker compose up -d qdrant
 ```
 
 Verify that Qdrant is running at [http://localhost:6333/dashboard](http://localhost:6333/dashboard).
@@ -201,27 +219,13 @@ Verify that Qdrant is running at [http://localhost:6333/dashboard](http://localh
 
 ### Step 5: Configure Environment Variables
 
-Create a `.env` file inside the `backend/` directory:
+Copy the example file and edit it:
 
-```env
-# Application Settings
-APP_NAME="CodeLens AI"
-APP_VERSION="1.0.0"
-DEBUG=True
-
-# LLM Provider Configuration ("ollama" or "groq")
-LLM_PROVIDER=ollama
-LLM_MODEL=llama3.2
-
-# If using Groq:
-# LLM_PROVIDER=groq
-# LLM_MODEL=llama-3.3-70b-versatile
-# GROQ_API_KEY=gsk_your_groq_api_key_here
-
-# Qdrant Vector Database Configuration
-QDRANT_URL=http://localhost:6333
-QDRANT_API_KEY=
+```bash
+cp backend/.env.example backend/.env
 ```
+
+The key settings are `LLM_PROVIDER` (`ollama` or `groq`), `LLM_MODEL`, `GROQ_API_KEY` and `QDRANT_URL`. See the [Configuration Reference](#️-configuration-reference) for everything else.
 
 ---
 
@@ -258,10 +262,10 @@ The UI will automatically open in your default browser at `http://localhost:8501
 
 1. **Enter Repository URL**: In the Streamlit sidebar, paste a public GitHub URL (e.g. `https://github.com/psf/requests` or your own repository).
 2. **Click "Clone & Index Repository"**:
-   - CodeLens clones the repository to `backend/workspace/`.
-   - Filters out non-source directories (`.git`, `node_modules`, `venv`, tests, binaries).
-   - Generates AST code chunks and documents.
-   - Computes dense vector embeddings and stores them in Qdrant with `repo_id`.
+   - CodeLens clones the repository to `backend/workspace/<owner>__<repo>`.
+   - Filters out non-source directories (`.git`, `node_modules`, `venv`, build output), lockfiles, minified and oversized files.
+   - Generates AST chunks for Python. Other source, docs and config files are split into line-bounded text chunks.
+   - Computes dense vector embeddings and stores them in Qdrant under `repo_id` (`<owner>__<repo>`), replacing any previous index of that repo.
 3. **Ask Natural Language Questions**:
    - *"How does the authentication flow work?"*
    - *"Where is the database connection pool initialized?"*
@@ -298,12 +302,23 @@ Content-Type: application/json
 **Response:**
 ```json
 {
-  "repository": "fastapi",
-  "repo_id": "fastapi",
-  "path": "workspace/fastapi",
+  "repository": "fastapi/fastapi",
+  "repo_id": "fastapi__fastapi",
+  "path": "/app/workspace/fastapi__fastapi",
   "document_count": 342,
+  "files_indexed": 120,
+  "skipped_count": 0,
+  "skipped_files": [],
   "status": "indexed"
 }
+```
+
+Only `http(s)://<host>/<owner>/<repo>` URLs are accepted (400 otherwise).
+
+### List Indexable Files
+```http
+GET /github/scan/{repo_id}
+```
 ```
 
 ---
@@ -314,7 +329,7 @@ POST /rag/ask
 Content-Type: application/json
 
 {
-  "repo_id": "fastapi",
+  "repo_id": "fastapi__fastapi",
   "question": "Where is the FastAPI main application class declared?",
   "top_k": 5
 }
@@ -371,10 +386,20 @@ pytest tests/test_rag.py
 | `APP_VERSION` | `string` | `1.0.0` | API version tag |
 | `DEBUG` | `bool` | `True` | Enable debug mode |
 | `LLM_PROVIDER` | `string` | `ollama` | LLM backend: `ollama` or `groq` |
-| `LLM_MODEL` | `string` | `llama3.2` | Model name (e.g. `llama3.2` or `llama-3.3-70b-versatile`) |
-| `QDRANT_URL` | `string` | `http://localhost:6333` | Host URL for Qdrant vector database |
-| `QDRANT_API_KEY` | `string` | `None` | Optional API key for Qdrant Cloud |
+| `LLM_MODEL` | `string` | provider default | Model name. Empty = `llama3.2` (ollama) / `llama-3.3-70b-versatile` (groq) |
 | `GROQ_API_KEY` | `string` | `None` | API key required when `LLM_PROVIDER=groq` |
+| `OLLAMA_BASE_URL` | `string` | `http://localhost:11434` | Ollama server URL |
+| `OLLAMA_NUM_CTX` | `int` | `8192` | Ollama context window (Ollama's own default is small and silently truncates) |
+| `QDRANT_URL` | `string` | `http://localhost:6333` | Qdrant URL, or `:memory:` for an in-process store |
+| `QDRANT_API_KEY` | `string` | `None` | Optional API key for Qdrant Cloud |
+| `QDRANT_COLLECTION` | `string` | `codelens` | Collection shared by all indexed repos |
+| `EMBEDDING_MODEL` | `string` | `BAAI/bge-small-en-v1.5` | fastembed embedding model |
+| `RERANKER_MODEL` | `string` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | ONNX cross-encoder reranker |
+| `CHUNK_MAX_CHARS` | `int` | `1500` | Max chunk size (keeps chunks inside the models' 512-token window) |
+| `CHUNK_OVERLAP_LINES` | `int` | `3` | Lines repeated between split chunks |
+| `MAX_FILE_BYTES` | `int` | `1000000` | Files larger than this are skipped |
+| `CONTEXT_MAX_TOKENS` | `int` | `5000` | Token budget for retrieved context in the prompt |
+| `WORKSPACE_DIR` | `path` | `backend/workspace` | Where repositories are cloned |
 | `CODELENS_API_URL` | `string` | `http://127.0.0.1:8000` | Frontend configuration for FastAPI endpoint |
 
 ---
@@ -389,7 +414,7 @@ pytest tests/test_rag.py
 - [ ] Tree-sitter multi-language support (TypeScript, JavaScript, Go, Rust, Java)
 - [ ] Codebase dependency graph & call-graph analysis
 - [ ] Incremental git diff re-indexing on branch updates
-- [ ] Docker Compose full-stack single-command setup
+- [x] Docker Compose full-stack single-command setup
 
 ---
 

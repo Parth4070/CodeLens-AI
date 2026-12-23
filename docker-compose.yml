@@ -1,3 +1,15 @@
+# One-command stack:   docker compose up --build
+#   UI:      http://localhost:8501
+#   API:     http://localhost:8000/docs
+#   Qdrant:  http://localhost:6333/dashboard
+#
+# LLM options (configure in backend/.env):
+#   - Groq:            LLM_PROVIDER=groq + GROQ_API_KEY=...
+#   - Ollama on host:  default; reached via host.docker.internal:11434
+#   - Ollama in Docker: docker compose --profile ollama up --build
+#                       with OLLAMA_BASE_URL=http://ollama:11434 in a root .env
+#                       then: docker compose exec ollama ollama pull llama3.2
+
 services:
   qdrant:
     image: qdrant/qdrant:latest
@@ -7,7 +19,58 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    container_name: codelens_backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      # Override host-oriented values from backend/.env for in-network use.
+      QDRANT_URL: http://qdrant:6333
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      WORKSPACE_DIR: /app/workspace
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      - workspace:/app/workspace
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: codelens_frontend
+    environment:
+      CODELENS_API_URL: http://backend:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: codelens_ollama
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
     restart: unless-stopped
 
 volumes:
   qdrant_storage:
+  workspace:
+  ollama_models:
