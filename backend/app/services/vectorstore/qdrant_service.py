@@ -18,13 +18,26 @@ from app.utils.logger import logger
 VECTOR_NAME = "content"
 
 
+_shared_client: QdrantClient | None = None
+
+
 def _build_client() -> QdrantClient:
-    if settings.QDRANT_URL == ":memory:":
-        return QdrantClient(location=":memory:")
-    return QdrantClient(
-        url=settings.QDRANT_URL,
-        api_key=settings.QDRANT_API_KEY or None,
-    )
+    """
+    One client per process, shared by every QdrantService. This is required
+    for ":memory:" mode (each in-memory client is its own private database,
+    so indexing and retrieval would otherwise not see each other's data)
+    and avoids opening a connection pool per service for a real server.
+    """
+    global _shared_client
+    if _shared_client is None:
+        if settings.QDRANT_URL == ":memory:":
+            _shared_client = QdrantClient(location=":memory:")
+        else:
+            _shared_client = QdrantClient(
+                url=settings.QDRANT_URL,
+                api_key=settings.QDRANT_API_KEY or None,
+            )
+    return _shared_client
 
 
 class QdrantService:
