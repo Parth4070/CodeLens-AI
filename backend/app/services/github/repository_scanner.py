@@ -1,5 +1,6 @@
 from pathlib import Path
 
+
 class RepositoryScanner:
     """
     Scans cloned repository and returns all its files as a Python list.
@@ -11,11 +12,11 @@ class RepositoryScanner:
 
         if not repository_path.is_dir():
             raise ValueError(f"Repository path is not a directory : {repository_path}")
-        
+
         files = []
 
         for path in repository_path.rglob("*"):
             if path.is_file():
                 files.append(path)
-        
+
         return files

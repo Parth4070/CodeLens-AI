@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
+
 # pyrefly: ignore [missing-import]
 from langchain_core.documents import Document
+
 
 class BaseEmbeddingService(ABC):
     @abstractmethod

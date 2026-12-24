@@ -1,5 +1,7 @@
 from app.models.retrieval import RetrievedChunk
+from app.services.embeddings.base_embedding import BaseEmbeddingService
 from app.services.embeddings.huggingface_embedding import HuggingFaceEmbeddingsService
+from app.services.github.repo_url import build_source_url
 from app.services.reranking.reranker_service import RerankerService
 from app.services.vectorstore.qdrant_service import VECTOR_NAME, QdrantService
 from app.utils.logger import logger
@@ -8,7 +10,7 @@ from app.utils.logger import logger
 class RetrievalService:
     def __init__(
         self,
-        embedding_service: HuggingFaceEmbeddingsService | None = None,
+        embedding_service: BaseEmbeddingService | None = None,
         qdrant_service: QdrantService | None = None,
         reranker_service: RerankerService | None = None,
     ):
@@ -50,6 +52,15 @@ class RetrievalService:
                 start_line=payload.get("start_line"),
                 end_line=payload.get("end_line"),
                 retrieval_score=result.score,
+                url=build_source_url(
+                    host=payload.get("repo_host"),
+                    owner=payload.get("repo_owner"),
+                    name=payload.get("repo_name"),
+                    commit_sha=payload.get("commit_sha"),
+                    file_path=payload["file_path"],
+                    start_line=payload.get("start_line"),
+                    end_line=payload.get("end_line"),
+                ),
             ))
 
         return self.reranker_service.rerank(query, retrieved_chunks, top_k=limit)

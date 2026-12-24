@@ -1,8 +1,8 @@
 from pathlib import Path
 
 from app.services.parser.base_parser import BaseParser
-from app.services.parser.text_parser import TextParser
 from app.services.parser.python_parser import PythonParser
+from app.services.parser.text_parser import TextParser
 
 
 class ParserFactory:

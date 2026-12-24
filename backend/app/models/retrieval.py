@@ -15,4 +15,5 @@ class RetrievedChunk(BaseModel):
 
     retrieval_score: float | None = None
     rerank_score: float | None = None
-    
+
+    url: str | None = None
