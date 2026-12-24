@@ -1,0 +1,24 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+markers = [
+    "models: downloads and runs the real embedding/reranker models (set RUN_MODEL_TESTS=1)",
+]
+filterwarnings = [
+    "ignore:Payload indexes have no effect in the local Qdrant:UserWarning",
+    "ignore::DeprecationWarning",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["tests/legacy", "workspace"]
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle errors + import sorting + common bug patterns
+select = ["E", "F", "W", "I", "B"]
+ignore = [
+    "E501",  # long lines: let the formatter worry about it
+    "B008",  # FastAPI's Depends(...) in argument defaults is idiomatic
+]

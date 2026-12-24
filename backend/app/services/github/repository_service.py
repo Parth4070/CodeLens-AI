@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from app.services.github.repository_scanner import RepositoryScanner
 from app.services.github.file_filter import FileFilter
+from app.services.github.repository_scanner import RepositoryScanner
 
 
 class RepositoryService:

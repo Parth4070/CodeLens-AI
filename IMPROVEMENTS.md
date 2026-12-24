@@ -3,6 +3,7 @@
 Status key: [ ] todo · [~] in progress · [x] done
 Created: 2026-12-23. Update the checkboxes as items are completed.
 Phase 1 (items 1-8, 24, 25) done on branch `week1-fixes` (based on `fastembed-changes`), 2026-12-23.
+Phase 2 (items 9, 10, 11, 13, 31) done on branch `week1-fixes`, 2026-12-24.
 
 ---
 
@@ -43,21 +44,21 @@ Phase 1 (items 1-8, 24, 25) done on branch `week1-fixes` (based on `fastembed-ch
 
 ## 2. Core features
 
-- [ ] **9. Conversation memory / follow-up questions.** Today every `/rag/ask` call is stateless: the frontend shows the history but sends only `question`.
+- [x] **9. Conversation memory / follow-up questions.** Today every `/rag/ask` call is stateless: the frontend shows the history but sends only `question`.
   Plan:
   a) Add `history: list[{role, content}] = []` to `AskRequest`; the frontend sends the last 4–6 turns from `st.session_state.messages`.
   b) **Query rewriting**: before retrieval, ask the LLM to turn (history + follow-up) into a standalone question. This is essential because retrieval on "how does *it* handle errors?" fails otherwise.
   c) Put the history into the prompt as proper chat messages (stop flattening `format_messages` into one string in `RAGService.ask`).
   Files: `models/ask.py`, `services/rag/rag_service.py`, `services/llm/llm_service.py`, `frontend/app.py`
 
-- [ ] **10. Streaming answers.** Add an SSE endpoint `/rag/ask/stream` and use `st.write_stream` in Streamlit.
+- [x] **10. Streaming answers.** Add an SSE endpoint `/rag/ask/stream` and use `st.write_stream` in Streamlit.
 
-- [ ] **11. Background indexing jobs.** Indexing inside one HTTP request times out on big repos.
+- [x] **11. Background indexing jobs.** Indexing inside one HTTP request times out on big repos.
   Plan: `POST /github/clone` returns `job_id`, a worker does the indexing, and `GET /jobs/{id}` reports progress (files parsed, chunks embedded).
 
 - [ ] **12. Repo management.** `GET /repos` (list indexed repos), `DELETE /repos/{id}` (remove the workspace folder and its vectors). The UI lets you switch between indexed repos without re-cloning.
 
-- [ ] **13. Clickable citations.** Store `owner/repo` and the commit SHA, then render sources as `https://github.com/o/r/blob/<sha>/path#L10-L40`.
+- [x] **13. Clickable citations.** Store `owner/repo` and the commit SHA, then render sources as `https://github.com/o/r/blob/<sha>/path#L10-L40`.
 
 - [ ] **14. "Not found" threshold.** If the top rerank score is below a cutoff, answer "not found in this repo" instead of letting the LLM guess.
 
@@ -83,7 +84,8 @@ Phase 1 (items 1-8, 24, 25) done on branch `week1-fixes` (based on `fastembed-ch
 - [x] **25. Full `docker-compose.yml`**: qdrant + backend + frontend (+ optional ollama and worker), healthchecks, volumes for `workspace/` and the HF model cache. One `docker compose up` starts everything.
 - [~] **26. Lighter image**: CPU-only torch (the current pin pulls GBs of CUDA wheels), or a hosted embedding/rerank API (Jina/Voyage/Cohere), or ONNX/fastembed. Goal: image from ~5 GB to under 1 GB, so free hosting works.
   _Partial (week 1): dropped unused `langchain`/`langchain-community` from backend/requirements.txt; fastembed/ONNX already replaced torch on the fastembed-changes branch._
-- [ ] **27. Load models once**: share one embedding model, one reranker and one Qdrant client through FastAPI `lifespan` + dependency injection. Today several services each create their own instances at import time.
+- [~] **27. Load models once**: share one embedding model, one reranker and one Qdrant client through FastAPI `lifespan` + dependency injection. Today several services each create their own instances at import time.
+  _Partial (week 2): services are `lru_cache` singletons injected via FastAPI `Depends` (`app/api/dependencies.py`); one shared Qdrant client per process. Models were already shared class-level. Todo: warm models in `lifespan` at startup._
 - [~] **28. Security for public hosting**:
   - allowlist `https://github.com/...` URLs only (block `file://` and internal hosts / SSRF)
   - cap repo size and file count
@@ -92,7 +94,7 @@ Phase 1 (items 1-8, 24, 25) done on branch `week1-fixes` (based on `fastembed-ch
   _Partial (week 1): URL allowlist (http(s) owner/repo only), repo-id validation + path-traversal guard on `/github/scan`, and a `MAX_FILE_BYTES` cap. Still todo: repo size cap, rate limiting, auth, CORS._
 - [ ] **29. Real health check**: `/health` also checks Qdrant and LLM reachability.
 - [ ] **30. Proper errors and observability**: specific 4xx/5xx codes instead of a blanket 500, structured JSON logs with request IDs, optional Langfuse/LangSmith tracing to see what was retrieved and what was sent to the LLM.
-- [ ] **31. Tests + CI**: turn the `backend/tests/*.py` print scripts into real pytest tests (parser, chunker, filter, context builder as unit tests; Qdrant and LLM mocked). Remove `tests/` from `.gitignore`. Add ruff and a GitHub Actions workflow (lint + test + Docker build).
+- [x] **31. Tests + CI**: turn the `backend/tests/*.py` print scripts into real pytest tests (parser, chunker, filter, context builder as unit tests; Qdrant and LLM mocked). Remove `tests/` from `.gitignore`. Add ruff and a GitHub Actions workflow (lint + test + Docker build).
 - [ ] **32. Dependency cleanup**: unify the root `requirements.txt` (pinned freeze) and `backend/requirements.txt` (loose), or move to `pyproject.toml` + `uv`. Remove the committed `__pycache__/*.pyc` files from git.
 - [ ] **33. Hosting plan**: Qdrant Cloud (free tier) + Groq for the LLM, backend on Render/Railway/Fly.io, frontend on Streamlit Community Cloud (or later React/Next.js on Vercel).
 

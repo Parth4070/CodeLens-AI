@@ -1,3 +1,5 @@
+from typing import Iterator
+
 # pyrefly: ignore [missing-import]
 from langchain_core.messages import BaseMessage
 
@@ -50,3 +52,19 @@ class LLMService:
         response = self.llm.invoke(messages)
 
         return response.content
+
+    def stream(self, messages: str | list[BaseMessage]) -> Iterator[str]:
+        """
+        Yield the answer as text fragments as the model produces them.
+        """
+        for chunk in self.llm.stream(messages):
+            content = chunk.content
+            if isinstance(content, str):
+                if content:
+                    yield content
+            else:
+                # Some providers send a list of content parts.
+                for part in content or []:
+                    text = part.get("text") if isinstance(part, dict) else str(part)
+                    if text:
+                        yield text

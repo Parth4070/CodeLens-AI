@@ -1,14 +1,15 @@
-import ast 
+import ast
 from pathlib import Path
 
 from app.services.parser.base_parser import BaseParser
+
 
 class PythonParser(BaseParser):
     def parse(self, file_path: Path) -> dict:
         source_code = file_path.read_text(encoding="utf-8")
 
         tree = ast.parse(source_code, filename=str(file_path))
-        
+
         return {
             "file_path": str(file_path),
             "language" : "python",
@@ -82,7 +83,7 @@ class PythonParser(BaseParser):
                 node
             ),
         }
-    
+
     def _extract_classes(
         self,
         tree: ast.AST,

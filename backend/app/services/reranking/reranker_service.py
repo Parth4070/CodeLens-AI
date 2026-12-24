@@ -16,10 +16,10 @@ class RerankerService:
         if cls._shared_model is None:
             try:
                 # Try lightweight ONNX first to keep RAM < 200MB
-                from huggingface_hub import hf_hub_download
-                import onnxruntime as ort
-                from tokenizers import Tokenizer
                 import numpy as np
+                import onnxruntime as ort
+                from huggingface_hub import hf_hub_download
+                from tokenizers import Tokenizer
 
                 class _OnnxReranker:
                     def __init__(self, model_id: str):
@@ -79,7 +79,7 @@ class RerankerService:
             scores = model.predict(pairs)
 
             ranked_chunks = []
-            for chunk, score in zip(retrieved_chunks, scores):
+            for chunk, score in zip(retrieved_chunks, scores, strict=True):
                 chunk.rerank_score = float(score)
                 ranked_chunks.append(chunk)
 

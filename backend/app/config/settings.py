@@ -48,9 +48,19 @@ class Settings(BaseSettings):
     CHUNK_OVERLAP_LINES: int = 3
     MAX_FILE_BYTES: int = 1_000_000  # skip larger files (minified/generated)
 
-    # Prompt budget for retrieved context (approximate tokens). Must leave
-    # room in OLLAMA_NUM_CTX for the system prompt, question and the answer.
-    CONTEXT_MAX_TOKENS: int = 5000
+    # Prompt budget (approximate tokens). CONTEXT + HISTORY + system prompt
+    # + question + the answer must fit in OLLAMA_NUM_CTX.
+    CONTEXT_MAX_TOKENS: int = 4500
+    HISTORY_MAX_TOKENS: int = 1500
+
+    # Conversation memory: how many previous turns (user+assistant
+    # messages) are considered for follow-up questions.
+    MAX_HISTORY_TURNS: int = 6
+
+    # Background indexing
+    INDEX_WORKERS: int = 1  # concurrent indexing jobs
+    EMBED_BATCH_SIZE: int = 64  # docs per embedding call (progress granularity)
+    MAX_JOBS_KEPT: int = 100  # finished jobs remembered for GET /jobs/{id}
 
     # Where repositories are cloned. Absolute, so the CWD doesn't matter.
     WORKSPACE_DIR: Path = BACKEND_DIR / "workspace"

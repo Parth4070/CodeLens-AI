@@ -124,7 +124,7 @@ class QdrantService:
                     **document.metadata,
                 },
             )
-            for document, embedding in zip(documents, embeddings)
+            for document, embedding in zip(documents, embeddings, strict=True)
         ]
 
         # Batch so a big repo doesn't exceed Qdrant's request size limit.

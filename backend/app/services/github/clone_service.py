@@ -1,12 +1,19 @@
-from pathlib import Path
 import os
 import shutil
 import stat
+from dataclasses import dataclass
+from pathlib import Path
 
 from git import Repo
 
 from app.config.settings import settings
 from app.services.github.repo_url import RepoRef, is_valid_repo_id
+
+
+@dataclass(frozen=True)
+class ClonedRepo:
+    path: Path
+    commit_sha: str | None
 
 
 class CloneService:
@@ -32,7 +39,7 @@ class CloneService:
 
         return path
 
-    def clone_repository(self, repo: RepoRef) -> Path:
+    def clone_repository(self, repo: RepoRef) -> ClonedRepo:
         destination = self.repo_path(repo.repo_id)
 
         if destination.exists():
@@ -53,20 +60,26 @@ class CloneService:
             if "not found" in lowered:
                 raise ValueError(
                     f"Repository not found: '{repo.full_name}'. Please verify the URL and ensure the repository is public."
-                )
+                ) from e
             elif "permission denied" in lowered or "authentication failed" in lowered:
                 raise ValueError(
                     f"Access denied to '{repo.full_name}'. Please ensure the repository is public."
-                )
+                ) from e
             else:
-                raise ValueError(f"Failed to clone repository: {err_msg.strip()}")
+                raise ValueError(f"Failed to clone repository: {err_msg.strip()}") from e
+
+        # Remember the exact commit before dropping .git: citations link to it.
+        try:
+            commit_sha = Repo(destination).head.commit.hexsha
+        except Exception:
+            commit_sha = None
 
         git_directory = destination / ".git"
 
         if git_directory.exists():
             self._remove_directory(git_directory)
 
-        return destination
+        return ClonedRepo(path=destination, commit_sha=commit_sha)
 
     @staticmethod
     def _remove_directory(path: Path):

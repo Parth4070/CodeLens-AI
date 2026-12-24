@@ -1,9 +1,15 @@
 venv/
+.venv/
 workspace/
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 
-tests/
+.pytest_cache/
+.ruff_cache/
+
+# Old ad-hoc print scripts (need live services); kept locally only.
+backend/tests/legacy/
+
 .env

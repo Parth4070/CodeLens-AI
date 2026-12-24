@@ -38,7 +38,9 @@ Powered by dense vector embeddings, vector similarity search with **Qdrant**, pr
 - **🤖 Dual LLM Provider Support**:
   - **Local & Private**: Run 100% offline using **Ollama** (`llama3.2`, `codellama`, etc.).
   - **Cloud Ultra-Fast**: Leverage blazing-fast cloud inference with **Groq** (`llama-3.3-70b-versatile`, `openai/gpt-oss-20b`, etc.).
-- **📍 Verifiable Line-Level Citations**: Every answer provides clickable source cards with file path, symbol hierarchy (`Class → Method`), and line range (`Lines X–Y`).
+- **📍 Verifiable Line-Level Citations**: Every answer provides source cards with file path, symbol hierarchy (`Class → Method`) and line range, each linking to the exact lines on GitHub at the indexed commit.
+- **💬 Conversational Follow-ups**: Ask "and where is it called?". Follow-up questions are rewritten into standalone queries using the chat history, and answers stream in token by token.
+- **⏱️ Background Indexing**: Indexing runs as a background job with live progress (cloning → parsing → embedding → storing), so the API stays responsive.
 - **🖥️ Modern Streamlit Dark-Mode Dashboard**: Sleek, developer-first UI with repository status, indexing metrics, and interactive streaming chat.
 - **🚀 Production-Ready FastAPI Backend**: Modular service-oriented architecture with typed Pydantic models, health checks, and OpenAPI documentation (`/docs`).
 
@@ -261,64 +263,85 @@ The UI will automatically open in your default browser at `http://localhost:8501
 ## 📖 Usage Walkthrough
 
 1. **Enter Repository URL**: In the Streamlit sidebar, paste a public GitHub URL (e.g. `https://github.com/psf/requests` or your own repository).
-2. **Click "Clone & Index Repository"**:
-   - CodeLens clones the repository to `backend/workspace/<owner>__<repo>`.
+2. **Click "Clone & Index Repository"**. A progress bar follows the background job:
+   - CodeLens clones the repository to `backend/workspace/<owner>__<repo>` and records the commit SHA.
    - Filters out non-source directories (`.git`, `node_modules`, `venv`, build output), lockfiles, minified and oversized files.
    - Generates AST chunks for Python. Other source, docs and config files are split into line-bounded text chunks.
    - Computes dense vector embeddings and stores them in Qdrant under `repo_id` (`<owner>__<repo>`), replacing any previous index of that repo.
-3. **Ask Natural Language Questions**:
-   - *"How does the authentication flow work?"*
+3. **Ask Natural Language Questions**, and follow up:
+   - *"What does the `Signer` class do?"* → *"Which hash algorithm does it use by default?"* → *"Where is that default defined?"*
    - *"Where is the database connection pool initialized?"*
    - *"Explain the responsibilities of the `IndexingService` class."*
-   - *"What does function `calculate_hash` do and where is it called?"*
-4. **Inspect Source Citations**: Each answer includes expandable cards detailing the exact file name, class/method, and line numbers retrieved.
+4. **Inspect Source Citations**: Each answer lists the files, symbols and line ranges it used. Click one to open those exact lines on GitHub. When a follow-up was rewritten, the UI shows what was actually searched for.
 
 ---
 
 ## 📡 API Reference
 
+Interactive docs: `http://localhost:8000/docs`.
+
 ### Health Check
 ```http
 GET /health
 ```
-**Response:**
 ```json
-{
-  "status": "healthy"
-}
+{ "status": "healthy" }
 ```
 
 ---
 
-### Clone & Index Repository
+### Clone & Index Repository (background job)
 ```http
 POST /github/clone
 Content-Type: application/json
 
+{ "repo_url": "https://github.com/fastapi/fastapi" }
+```
+Returns **202** right away. Only `http(s)://<host>/<owner>/<repo>` URLs are accepted (400 otherwise). Submitting a repo that is already being indexed returns the existing job (`already_running: true`).
+```json
 {
-  "repo_url": "https://github.com/fastapi/fastapi"
+  "job_id": "9f2c…",
+  "repo_id": "fastapi__fastapi",
+  "repository": "fastapi/fastapi",
+  "status": "queued",
+  "already_running": false
 }
 ```
-**Response:**
+
+### Indexing Job Status
+```http
+GET /jobs/{job_id}        # one job
+GET /jobs                 # recent jobs, newest first
+```
+```json
+{
+  "id": "9f2c…",
+  "repo_id": "fastapi__fastapi",
+  "status": "running",              // queued | running | completed | failed
+  "stage": "embedding",             // cloning | parsing | embedding | storing
+  "current": 128, "total": 342, "progress": 0.374,
+  "message": "Embedding chunks (128/342)",
+  "result": null,                   // filled in when completed
+  "error": null                     // filled in when failed
+}
+```
+A completed job's `result`:
 ```json
 {
   "repository": "fastapi/fastapi",
   "repo_id": "fastapi__fastapi",
-  "path": "/app/workspace/fastapi__fastapi",
+  "commit_sha": "672971d6…",
   "document_count": 342,
   "files_indexed": 120,
   "skipped_count": 0,
-  "skipped_files": [],
-  "status": "indexed"
+  "skipped_files": []
 }
 ```
-
-Only `http(s)://<host>/<owner>/<repo>` URLs are accepted (400 otherwise).
+Jobs live in memory, so they're lost on restart. The indexed data in Qdrant is not.
 
 ### List Indexable Files
 ```http
 GET /github/scan/{repo_id}
-```
 ```
 
 ---
@@ -330,14 +353,19 @@ Content-Type: application/json
 
 {
   "repo_id": "fastapi__fastapi",
-  "question": "Where is the FastAPI main application class declared?",
-  "top_k": 5
+  "question": "Where is it declared?",
+  "top_k": 5,
+  "history": [
+    { "role": "user", "content": "What is the main FastAPI application class?" },
+    { "role": "assistant", "content": "It's the FastAPI class, a Starlette subclass…" }
+  ]
 }
 ```
-**Response:**
+`history` is optional (previous turns, oldest first, without the current question). With history, the question is rewritten into a standalone one before retrieval.
 ```json
 {
-  "answer": "The main FastAPI application class is defined in `fastapi/applications.py`. It inherits from Starlette and configures routing, middleware, and OpenAPI schema generation.",
+  "answer": "The FastAPI class is declared in `fastapi/applications.py` …",
+  "standalone_question": "Where is the FastAPI application class declared?",
   "sources": [
     {
       "file_path": "fastapi/applications.py",
@@ -347,34 +375,45 @@ Content-Type: application/json
       "start_line": 45,
       "end_line": 180,
       "retrieval_score": 0.892,
-      "rerank_score": 0.965
+      "rerank_score": 0.965,
+      "url": "https://github.com/fastapi/fastapi/blob/<sha>/fastapi/applications.py#L45-L180"
     }
   ]
 }
 ```
 
+### Ask with Streaming
+```http
+POST /rag/ask/stream
+```
+Same body as `/rag/ask`. Responds with newline-delimited JSON (`application/x-ndjson`):
+```
+{"type": "meta", "sources": [...], "standalone_question": "..."}
+{"type": "token", "content": "The FastAPI "}
+{"type": "token", "content": "class is …"}
+{"type": "done"}
+```
+If the LLM fails mid-answer, the last line is `{"type": "error", "detail": "..."}` instead of `done`.
+
 ---
 
 ## 🧪 Testing
 
-CodeLens AI includes a comprehensive test suite covering parsers, chunkers, embedding generators, Qdrant vector storage, and RAG pipelines.
-
-Run the test suite using `pytest`:
+The test suite runs offline in a few seconds. It uses fake embeddings, a fake reranker, a stub LLM and an in-memory Qdrant, so it needs no Docker, no models and no API keys.
 
 ```bash
 cd backend
-pytest -v tests/
+pip install -r requirements-dev.txt
+
+pytest                                   # all tests
+pytest tests/test_rag_service.py         # one file
+pytest -k follow_up                      # tests matching a name
+ruff check . ../frontend                 # lint
+
+RUN_MODEL_TESTS=1 pytest tests/test_real_models.py   # real embedding + reranker models (~100 MB download)
 ```
 
-Individual component tests:
-```bash
-pytest tests/test_parser.py
-pytest tests/test_chunker.py
-pytest tests/test_embedding.py
-pytest tests/test_qdrant.py
-pytest tests/test_retrieval.py
-pytest tests/test_rag.py
-```
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, the tests, the real-model test and a `docker compose build` on every push to `main` and every pull request.
 
 ---
 
@@ -398,7 +437,12 @@ pytest tests/test_rag.py
 | `CHUNK_MAX_CHARS` | `int` | `1500` | Max chunk size (keeps chunks inside the models' 512-token window) |
 | `CHUNK_OVERLAP_LINES` | `int` | `3` | Lines repeated between split chunks |
 | `MAX_FILE_BYTES` | `int` | `1000000` | Files larger than this are skipped |
-| `CONTEXT_MAX_TOKENS` | `int` | `5000` | Token budget for retrieved context in the prompt |
+| `CONTEXT_MAX_TOKENS` | `int` | `4500` | Token budget for retrieved context in the prompt |
+| `HISTORY_MAX_TOKENS` | `int` | `1500` | Token budget for conversation history in the prompt |
+| `MAX_HISTORY_TURNS` | `int` | `6` | Previous messages considered for follow-up questions |
+| `INDEX_WORKERS` | `int` | `1` | Indexing jobs that run in parallel |
+| `EMBED_BATCH_SIZE` | `int` | `64` | Chunks per embedding batch (progress granularity) |
+| `MAX_JOBS_KEPT` | `int` | `100` | Finished jobs remembered by `GET /jobs` |
 | `WORKSPACE_DIR` | `path` | `backend/workspace` | Where repositories are cloned |
 | `CODELENS_API_URL` | `string` | `http://127.0.0.1:8000` | Frontend configuration for FastAPI endpoint |
 
